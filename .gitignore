@@ -1,0 +1,24 @@
+# Local instructions and handoff notes must never enter a remote repository.
+AGENTS.md
+AGENTS.*.md
+HANDOFF*.md
+handoff*.md
+*交接*.md
+*移交*.md
+.local/
+docs/local/
+
+# Temporary output and credentials.
+.tmp/
+.sandbox/
+.env
+.env.*
+!.env.example
+.dev.vars
+*.log
+*.tgz
+*.bak
+node_modules/
+coverage/
+.DS_Store
+Thumbs.db
