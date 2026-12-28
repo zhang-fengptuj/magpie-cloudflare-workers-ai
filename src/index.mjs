@@ -1,0 +1,28 @@
+import { CloudflareWorkersAIPlugin as OfficialPlugin } from "../vendor/cloudflare-workers-ai/index.mjs";
+import { PROVIDER_ID, configModels, providerModels } from "./models.mjs";
+import { retrievalFetch } from "./retrieval.mjs";
+
+export async function CloudflareWorkersAIPlugin(input, options = {}) {
+  let baseURL = options.baseTemplate ?? "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1";
+  const official = await OfficialPlugin(input, {
+    ...options,
+    fetchImpl: retrievalFetch(options.fetchImpl ?? fetch, options),
+  });
+  return {
+    ...official,
+    async config(cfg) {
+      await official.config(cfg);
+      const provider = cfg.provider[PROVIDER_ID];
+      baseURL = provider.api ?? baseURL;
+      provider.models = { ...provider.models, ...configModels() };
+    },
+    provider: {
+      ...official.provider,
+      async models(provider, context = {}) {
+        const models = await official.provider.models(provider, context);
+        const url = Object.values(models ?? {}).find(model => typeof model?.api?.url === "string")?.api.url ?? baseURL;
+        return { ...models, ...providerModels(url) };
+      },
+    },
+  };
+}

@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/magpie-community/plugins",
+  "revision": "b17732970d21c835ad887221418bc895521c0a79",
+  "path": "packages/cloudflare-workers-ai",
+  "package": "@magpie-community/opencode-cloudflare-workers-ai-auth",
+  "version": "0.0.9",
+  "license": "MIT",
+  "files": {
+    "LICENSE": "b2e20d6ef6e952b2f45558717556481d3cd1a9b399f214680d063d3325d831a4",
+    "README.ja.md": "2389309139fd5c41d928df372d9c1b9cbeae91252b1fa53d575728fbfb6af4b2",
+    "README.md": "b9540d77e0dcf79557029e307973bf5e43a519cdf39a33422e8faae7339fbb72",
+    "README.zh-CN.md": "ba91328004be1d4996dce825f1c1ce3dfae5dcd276fc383ab74fb23188d279f4",
+    "index.mjs": "214ab4817349376408a45b0d1ab7ebf23d1baac7bd86977befc267385e55ca11",
+    "opencode.mjs": "44c5bc3835c6b460abd850ec8246cf23d2de8ff47c5736c2625ab6affa0ebb34",
+    "opencode2.mjs": "47b1c0fe1c82de9846795c94f25bae320634592ed6ed62c3f7bf7ea7def5f41a",
+    "package.json": "9ebbfd4f71c123c0b939fce6c35d0004161504dd691a4ba1b6f0045ab6cf9b44",
+    "src/index.mjs": "d7912700b43d0fc5f502f2cf0c8dc66bd1edbcea100a7bf0c9c560ed05eba1fc",
+    "test/plugin.test.mjs": "6cb230df9fcc9f7bfa8009370de1d15ede60b8c90dd07b1110291fab152057ea"
+  }
+}
