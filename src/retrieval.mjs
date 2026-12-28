@@ -57,6 +57,45 @@ function validEmbeddings(payload, count) {
   });
 }
 
+function magpieProbe(body) {
+  const messages = body?.messages;
+  const maxTokens = body?.max_tokens ?? body?.max_completion_tokens ?? body?.max_output_tokens;
+  return Array.isArray(messages) && messages.length === 1 &&
+    messages[0]?.role === "user" && messages[0]?.content === "hi" &&
+    Number(maxTokens) === 16 && body.stream !== true;
+}
+
+function probeCompletion(model) {
+  return Response.json({
+    id: "magpie-retrieval-probe",
+    object: "chat.completion",
+    created: Math.floor(Date.now() / 1000),
+    model,
+    choices: [{ index: 0, message: { role: "assistant", content: "Retrieval endpoint is ready." }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  });
+}
+
+async function probeRetrieval(fetchImpl, url, init, model, query, timeoutMs) {
+  const headers = new Headers(init.headers);
+  headers.set("content-type", "application/json");
+  if (model === EMBEDDING_MODEL) {
+    url.pathname = url.pathname.replace(/\/v1\/chat\/completions\/?$/, "/v1/embeddings");
+    const response = await fetchImpl(url.href, { ...init, method: "POST", headers, body: JSON.stringify({ model, input: query }) });
+    if (!response.ok) return response;
+    const payload = await response.clone().json().catch(() => null);
+    return validEmbeddings(payload, 1) ? probeCompletion(model) : failure(502, "invalid_embedding_response");
+  }
+  url.pathname = url.pathname.replace(/\/v1\/chat\/completions\/?$/, "/v1/rerank");
+  const body = { model: RERANK_MODEL, query, documents: [query], top_n: 1 };
+  const input = { query, contexts: [{ text: query }], top_k: 1 };
+  const request = new Request(url.href, { method: "POST", headers });
+  const response = await rerank(fetchImpl, url, { ...init, method: "POST", headers }, request, input, body, timeoutMs);
+  if (!response.ok) return response;
+  const payload = await response.clone().json().catch(() => null);
+  return Array.isArray(payload?.results) && payload.results.length === 1 ? probeCompletion(model) : failure(502, "invalid_rerank_response");
+}
+
 async function rerank(fetchImpl, url, init, request, input, body, timeoutMs) {
   url.pathname = url.pathname.replace(/\/v1\/rerank\/?$/, "/run/" + RERANK_MODEL);
   const headers = new Headers(request.headers);
@@ -99,12 +138,21 @@ export function retrievalFetch(fetchImpl, { rerankTimeoutMs = DEFAULT_RERANK_TIM
   if (!Number.isSafeInteger(rerankTimeoutMs) || rerankTimeoutMs < 1) throw new TypeError("rerankTimeoutMs must be a positive integer");
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    const endpoint = url.pathname.match(/\/ai\/v1\/(embeddings|rerank)\/?$/)?.[1];
-    if (!endpoint || (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase() !== "POST") return fetchImpl(input, init);
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    if (method !== "POST") return fetchImpl(input, init);
     // The official loader serializes JSON bodies before calling this fetch.
     if (typeof init?.body !== "string") return fetchImpl(input, init);
     let body;
     try { body = JSON.parse(init.body); } catch { return fetchImpl(input, init); }
+    const chatProbe = url.pathname.match(/\/ai\/v1\/chat\/completions\/?$/);
+    const model = body?.model;
+    if (chatProbe && (model === EMBEDDING_MODEL || model === RERANK_MODEL) && magpieProbe(body)) {
+      const message = body.messages[0].content;
+      if (new TextEncoder().encode(init.body).byteLength > MAX_BODY_BYTES) return failure(413, "request_too_large");
+      return probeRetrieval(fetchImpl, url, init, model, message, rerankTimeoutMs);
+    }
+    const endpoint = url.pathname.match(/\/ai\/v1\/(embeddings|rerank)\/?$/)?.[1];
+    if (!endpoint) return fetchImpl(input, init);
     const target = endpoint === "rerank" ? RERANK_MODEL : EMBEDDING_MODEL;
     if (body?.model !== target) return fetchImpl(input, init);
     if (new TextEncoder().encode(init.body).byteLength > MAX_BODY_BYTES) return failure(413, "request_too_large");
