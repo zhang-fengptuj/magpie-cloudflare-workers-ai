@@ -44,11 +44,13 @@ test("the retrieval SDK request does not hit the official chat-only catalog guar
   assert.equal(calls.length, 2);
 });
 
-test("Magpie chat probe routes BGE-M3 to embeddings while ordinary unknown chat models remain rejected", async () => {
+test("Magpie chat probe routes BGE-M3 to embeddings for varied model-test prompts while ordinary unknown chat models remain rejected", async () => {
+  const calls = [];
   const plugin = await CloudflareWorkersAIPlugin({}, {
     accountId: ACCOUNT_ID,
     fetchImpl: async (url, init) => {
       if (String(url) === "https://models.dev/api.json") return Response.json(catalog());
+      calls.push({ url: String(url), body: JSON.parse(init.body) });
       const path = new URL(String(url)).pathname;
       if (path.endsWith("/embeddings")) return Response.json({ object: "list", data: [{ object: "embedding", index: 0, embedding: Array(1024).fill(0.1) }] });
       return Response.json({ ok: true });
@@ -57,19 +59,25 @@ test("Magpie chat probe routes BGE-M3 to embeddings while ordinary unknown chat 
   const cfg = {};
   await plugin.config(cfg);
   const loader = await plugin.auth.loader(async () => ({ type: "api", key: "test-token", metadata: { accountId: ACCOUNT_ID } }));
-  const resp = await loader.fetch(loader.baseURL + "/chat/completions", {
-    method: "POST",
-    body: JSON.stringify({ model: EMBEDDING_MODEL, messages: [{ role: "user", content: "hi" }], max_tokens: 16 }),
-  });
-  assert.equal(resp.status, 200);
-  assert.equal((await resp.json()).object, "chat.completion");
+  for (const content of ["hi", "Say hello in one short sentence."]) {
+    const resp = await loader.fetch(loader.baseURL + "/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ model: EMBEDDING_MODEL, messages: [{ role: "user", content }], max_tokens: content === "hi" ? 16 : 8 }),
+    });
+    assert.equal(resp.status, 200);
+    assert.equal((await resp.json()).object, "chat.completion");
+  }
+  assert.deepEqual(calls.map(call => [call.url, call.body]), [
+    [loader.baseURL + "/embeddings", { model: EMBEDDING_MODEL, input: "hi" }],
+    [loader.baseURL + "/embeddings", { model: EMBEDDING_MODEL, input: "Say hello in one short sentence." }],
+  ]);
   await assert.rejects(
     loader.fetch(loader.baseURL + "/chat/completions", { method: "POST", body: JSON.stringify({ model: "@cf/unknown-chat-model", messages: [{ role: "user", content: "hi" }], max_tokens: 16 }) }),
     /absent from the last known Workers AI catalog/
   );
 });
 
-test("Magpie chat probe routes BGE reranker to rerank", async () => {
+test("Magpie chat probe routes BGE reranker to rerank for varied model-test prompts", async () => {
   const calls = [];
   const plugin = await CloudflareWorkersAIPlugin({}, {
     accountId: ACCOUNT_ID,
@@ -77,18 +85,20 @@ test("Magpie chat probe routes BGE reranker to rerank", async () => {
       if (String(url) === "https://models.dev/api.json") return Response.json(catalog());
       calls.push(String(url));
       if (String(url).endsWith("/run/" + RERANK_MODEL)) return Response.json({ success: true, result: { response: [{ id: 0, score: 0.9 }] } });
-      return Response.json({ ok: true });
+      return Response.json({ success: true, result: { response: [{ id: 0, score: 0.9 }] } });
     },
   });
   await plugin.config({});
   const loader = await plugin.auth.loader(async () => ({ type: "api", key: "test-token", metadata: { accountId: ACCOUNT_ID } }));
-  const response = await loader.fetch(loader.baseURL + "/chat/completions", {
-    method: "POST",
-    body: JSON.stringify({ model: RERANK_MODEL, messages: [{ role: "user", content: "hi" }], max_tokens: 16 }),
-  });
-  assert.equal(response.status, 200);
-  assert.equal((await response.json()).object, "chat.completion");
-  assert.deepEqual(calls, [loader.baseURL.replace(/\/v1$/, "") + "/run/" + RERANK_MODEL]);
+  for (const content of ["hi", "Say hello in one short sentence."]) {
+    const response = await loader.fetch(loader.baseURL + "/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ model: RERANK_MODEL, messages: [{ role: "user", content }], max_tokens: content === "hi" ? 16 : 8 }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).object, "chat.completion");
+  }
+  assert.deepEqual(calls, [loader.baseURL.replace(/\/v1$/, "") + "/run/" + RERANK_MODEL, loader.baseURL.replace(/\/v1$/, "") + "/run/" + RERANK_MODEL]);
 });
 
 test("keeps both retrieval models in config during a models.dev outage", async () => {

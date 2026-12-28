@@ -57,12 +57,23 @@ function validEmbeddings(payload, count) {
   });
 }
 
-function magpieProbe(body) {
+function retrievalChatQuery(body) {
   const messages = body?.messages;
-  const maxTokens = body?.max_tokens ?? body?.max_completion_tokens ?? body?.max_output_tokens;
-  return Array.isArray(messages) && messages.length === 1 &&
-    messages[0]?.role === "user" && messages[0]?.content === "hi" &&
-    Number(maxTokens) === 16 && body.stream !== true;
+  if (!Array.isArray(messages) || body.stream === true) return null;
+  const userMessages = messages.filter(message => message?.role === "user");
+  if (userMessages.length !== 1 || typeof userMessages[0]?.content !== "string" || !userMessages[0].content.trim()) return null;
+  return userMessages[0].content;
+}
+
+function base64Embedding(embedding) {
+  const bytes = new Uint8Array(new Float32Array(embedding).buffer);
+  let binary = "";
+  for (const value of bytes) binary += String.fromCharCode(value);
+  return btoa(binary);
+}
+
+function encodeEmbeddings(payload) {
+  return { ...payload, data: payload.data.map(item => ({ ...item, embedding: base64Embedding(item.embedding) })) };
 }
 
 function probeCompletion(model) {
@@ -146,10 +157,10 @@ export function retrievalFetch(fetchImpl, { rerankTimeoutMs = DEFAULT_RERANK_TIM
     try { body = JSON.parse(init.body); } catch { return fetchImpl(input, init); }
     const chatProbe = url.pathname.match(/\/ai\/v1\/chat\/completions\/?$/);
     const model = body?.model;
-    if (chatProbe && (model === EMBEDDING_MODEL || model === RERANK_MODEL) && magpieProbe(body)) {
-      const message = body.messages[0].content;
+    const chatQuery = chatProbe && (model === EMBEDDING_MODEL || model === RERANK_MODEL) ? retrievalChatQuery(body) : null;
+    if (chatQuery !== null) {
       if (new TextEncoder().encode(init.body).byteLength > MAX_BODY_BYTES) return failure(413, "request_too_large");
-      return probeRetrieval(fetchImpl, url, init, model, message, rerankTimeoutMs);
+      return probeRetrieval(fetchImpl, url, init, model, chatQuery, rerankTimeoutMs);
     }
     const endpoint = url.pathname.match(/\/ai\/v1\/(embeddings|rerank)\/?$/)?.[1];
     if (!endpoint) return fetchImpl(input, init);
@@ -165,11 +176,19 @@ export function retrievalFetch(fetchImpl, { rerankTimeoutMs = DEFAULT_RERANK_TIM
     if (endpoint === "embeddings" && body?.model === EMBEDDING_MODEL) {
       const texts = typeof body.input === "string" ? [body.input] : body.input;
       if (!Array.isArray(texts) || !texts.length || texts.some(value => typeof value !== "string" || !value.trim())) return failure(422, "invalid_embedding_input");
-      if (body.encoding_format !== undefined && body.encoding_format !== "float") return failure(422, "unsupported_embedding_encoding");
-      const response = await fetchImpl(input, init);
+      if (body.encoding_format !== undefined && body.encoding_format !== "float" && body.encoding_format !== "base64") return failure(422, "unsupported_embedding_encoding");
+      let upstreamInit = init;
+      if (body.encoding_format === "base64") {
+        const upstreamBody = { ...body };
+        delete upstreamBody.encoding_format;
+        upstreamInit = { ...init, body: JSON.stringify(upstreamBody) };
+      }
+      const response = await fetchImpl(input, upstreamInit);
       if (!response.ok) return response;
       const payload = await response.clone().json().catch(() => null);
-      return validEmbeddings(payload, texts.length) ? response : failure(502, "invalid_embedding_response");
+      if (!validEmbeddings(payload, texts.length)) return failure(502, "invalid_embedding_response");
+      if (body.encoding_format !== "base64") return response;
+      return new Response(JSON.stringify(encodeEmbeddings(payload)), { status: response.status, headers: responseHeaders(response) });
     }
     return fetchImpl(input, init);
   };

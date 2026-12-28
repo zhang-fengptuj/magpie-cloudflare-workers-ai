@@ -142,13 +142,27 @@ test("BGE-M3 refuses incorrect vector dimensions, missing rows and duplicate ind
   }
 });
 
-test("BGE-M3 rejects empty input and unsupported base64 encoding", async () => {
-  for (const body of [{ model: EMBEDDING_MODEL, input: [] }, { model: EMBEDDING_MODEL, input: " " }, { model: EMBEDDING_MODEL, input: "text", encoding_format: "base64" }]) {
+test("BGE-M3 rejects empty input and unsupported embedding encodings", async () => {
+  for (const body of [{ model: EMBEDDING_MODEL, input: [] }, { model: EMBEDDING_MODEL, input: " " }, { model: EMBEDDING_MODEL, input: "text", encoding_format: "int8" }]) {
     const { loader, calls } = await createLoader(() => Response.json(embeddings()));
     const resp = await loader.fetch(loader.baseURL + "/embeddings", post(body));
     assert.equal(resp.status, 422);
     assert.equal(calls.length, 0);
   }
+});
+
+test("BGE-M3 converts valid Float32 embeddings to OpenAI base64 format", async () => {
+  const vector = [0.25, -1.5, 2.125, 0, 1000, ...Array(1019).fill(0.5)];
+  const vectors = [vector];
+  const payload = { object: "list", model: EMBEDDING_MODEL, data: [{ object: "embedding", index: 0, embedding: vectors[0] }] };
+  const { loader, calls } = await createLoader(() => Response.json(payload));
+  const response = await loader.fetch(loader.baseURL + "/embeddings", post({ model: EMBEDDING_MODEL, input: "test", encoding_format: "base64" }));
+  assert.equal(response.status, 200);
+  assert.equal(calls[0].url, loader.baseURL + "/embeddings");
+  assert.deepEqual(JSON.parse(calls[0].init.body), { model: EMBEDDING_MODEL, input: "test" });
+  const result = await response.json();
+  assert.equal(result.data[0].embedding, Buffer.from(new Float32Array(vectors[0]).buffer).toString("base64"));
+  assert.equal(result.object, "list");
 });
 
 test("other models, custom bases and malformed JSON retain official forwarding", async () => {
