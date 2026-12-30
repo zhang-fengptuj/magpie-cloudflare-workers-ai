@@ -1,4 +1,4 @@
-# Magpie Cloudflare Workers AI Retrieval
+# Cloudflare Workers AI
 
 这是一个基于官方 magpie-community/plugins 中 packages/cloudflare-workers-ai 插件的独立扩展版本。它保留官方的 Cloudflare 账号认证、聊天模型发现和用量查询，并增加 BGE-M3 向量模型与 BGE 重排序支持。
 

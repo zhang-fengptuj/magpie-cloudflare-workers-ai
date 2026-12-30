@@ -23,5 +23,9 @@
     "check": "node scripts/check.mjs",
     "verify:upstream": "node scripts/verify-upstream.mjs"
   },
-  "magpie": { "maxConcurrency": 3, "icon": "https://www.cloudflare.com/favicon.ico" }
+  "magpie": {
+    "name": "Cloudflare Workers AI",
+    "maxConcurrency": 3,
+    "icon": "https://www.cloudflare.com/favicon.ico"
+  }
 }

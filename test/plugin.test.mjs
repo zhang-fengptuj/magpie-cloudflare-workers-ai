@@ -1,9 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { CloudflareWorkersAIPlugin as OfficialPlugin } from "../vendor/cloudflare-workers-ai/index.mjs";
 import { CloudflareWorkersAIPlugin } from "../index.mjs";
 import { EMBEDDING_MODEL, RERANK_MODEL } from "../src/models.mjs";
 import { ACCOUNT_ID, CHAT_MODEL, catalog } from "./helpers.mjs";
+
+test("Magpie lists the plugin under the same name as the Cloudflare provider", async () => {
+  const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const plugin = await CloudflareWorkersAIPlugin({}, { fetchImpl: async () => Response.json(catalog()) });
+  const cfg = {};
+  await plugin.config(cfg);
+  assert.equal(pkg.magpie.name, "Cloudflare Workers AI");
+  assert.equal(cfg.provider["cloudflare-workers-ai"].name, pkg.magpie.name);
+});
 
 test("registers retrieval models without changing the official chat configuration", async () => {
   const options = { accountId: ACCOUNT_ID, fetchImpl: async () => Response.json(catalog()) };
