@@ -19,3 +19,7 @@ Magpie / Hindsight 请求使用 query、documents 和可选 top_n：
     {"model":"cloudflare-workers-ai/@cf/baai/bge-reranker-base","query":"查询文本","documents":["候选文本 1","候选文本 2"],"top_n":2}
 
 插件将它转换为 Cloudflare Workers AI 的 query、contexts 和 top_k 请求。Cloudflare 返回的 result.response 项目为 {id, score}，插件映射为 Cohere 兼容的 results[{index, relevance_score}]。
+
+## 开源协议
+
+本项目采用 [MIT 许可证](LICENSE)。向量嵌入和重排序扩展由 zhang-fengptuj 署名。官方插件的[原始许可证](vendor/cloudflare-workers-ai/LICENSE)保留了 Guislabert 的版权声明。
